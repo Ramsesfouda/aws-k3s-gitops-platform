@@ -1,0 +1,56 @@
+#!/bin/bash
+# Bootstraps a single-node K3s cluster, installs Argo CD and points it at this repository.
+# From then on, everything that runs in the cluster comes from Git (gitops/apps).
+set -euo pipefail
+exec > >(tee -a /var/log/k3s-bootstrap.log) 2>&1
+
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+
+echo "Installing K3s ${k3s_version}"
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server \
+  --write-kubeconfig-mode 0600 \
+  --secrets-encryption
+
+until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+kubectl wait --for=condition=Ready node --all --timeout=300s
+
+echo "Installing Argo CD ${argocd_version}"
+kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -n argocd --server-side --force-conflicts \
+  -f "https://raw.githubusercontent.com/argoproj/argo-cd/${argocd_version}/manifests/install.yaml"
+kubectl wait --for=condition=Established crd/applications.argoproj.io --timeout=120s
+
+# Check Git every 30 s instead of the default (about 3 min), so measured
+# deployment times reflect the pipeline and not the polling interval.
+kubectl -n argocd patch configmap argocd-cm --type merge \
+  -p '{"data":{"timeout.reconciliation":"30s"}}'
+kubectl -n argocd rollout restart statefulset/argocd-application-controller
+kubectl -n argocd rollout restart deployment/argocd-repo-server
+kubectl -n argocd rollout status deployment/argocd-repo-server --timeout=600s
+kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=600s
+
+echo "Creating the root application (app of apps)"
+cat <<EOF | kubectl apply -f -
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: ${repo_url}
+    targetRevision: ${repo_revision}
+    path: gitops/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+EOF
+
+echo "Bootstrap finished"

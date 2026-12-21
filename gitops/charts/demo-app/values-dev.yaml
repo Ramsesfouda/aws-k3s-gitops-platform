@@ -1,0 +1,4 @@
+# Dev environment. The image block is updated by CI on every build of app/.
+image:
+  digest: ""
+appVersion: dev

@@ -1,0 +1,37 @@
+# Defaults. Environment-specific values live in values-dev.yaml.
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/ramsesfouda/demo-app
+  # When digest is set, the image is pulled by digest and tag is ignored.
+  # CI writes the digest of every new build here: Git always says exactly what runs.
+  digest: ""
+  tag: main
+  pullPolicy: IfNotPresent
+
+# Short commit SHA of the build, shown by the app on "/".
+appVersion: dev
+
+containerPort: 8080
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    memory: 96Mi
+
+ingress:
+  enabled: true
+  className: traefik
+  host: ""  # empty = any host, reachable on the node's public IP
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+monitoring:
+  # Requires the Prometheus Operator CRDs (installed by the monitoring app).
+  serviceMonitor: true
+  prometheusRule: true

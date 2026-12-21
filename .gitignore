@@ -1,0 +1,14 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+terraform.tfvars
+backend.hcl
+
+# Local tooling
+rendered/
+__pycache__/
+*.pyc
+.DS_Store

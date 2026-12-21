@@ -1,0 +1,61 @@
+# Static checks on the infrastructure code. Nothing here touches AWS.
+name: terraform
+
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dir: [terraform/bootstrap, terraform/envs/dev]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: 1.17.3
+      - name: Format
+        run: terraform fmt -check -recursive terraform
+      - name: Init (no backend)
+        working-directory: ${{ matrix.dir }}
+        run: terraform init -backend=false -input=false
+      - name: Validate
+        working-directory: ${{ matrix.dir }}
+        run: terraform validate
+
+  tflint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: terraform-linters/setup-tflint@v6.3.2
+      - name: Init plugins
+        working-directory: terraform
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tflint --init --config "$GITHUB_WORKSPACE/terraform/.tflint.hcl"
+      - name: Lint
+        working-directory: terraform
+        run: tflint --recursive --config "$GITHUB_WORKSPACE/terraform/.tflint.hcl"
+
+  checkov:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Security scan (every skip is justified inline)
+        uses: bridgecrewio/checkov-action@v12.3150.0
+        with:
+          directory: terraform
+          framework: terraform
+          quiet: true
