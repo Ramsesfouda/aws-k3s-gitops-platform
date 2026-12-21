@@ -1,0 +1,39 @@
+# Render the Helm chart and validate every manifest against the Kubernetes schemas.
+name: gitops
+
+on:
+  pull_request:
+    paths:
+      - "gitops/**"
+      - ".github/workflows/gitops.yml"
+  push:
+    branches: [main]
+    paths:
+      - "gitops/**"
+      - ".github/workflows/gitops.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: azure/setup-helm@v5.1.0
+        with:
+          version: v4.3.3
+      - name: Lint chart
+        run: helm lint gitops/charts/demo-app -f gitops/charts/demo-app/values-dev.yaml
+      - name: Render chart
+        run: |
+          mkdir -p rendered
+          helm template demo-app gitops/charts/demo-app \
+            -f gitops/charts/demo-app/values-dev.yaml \
+            --namespace demo > rendered/demo-app.yaml
+          cp gitops/apps/*.yaml rendered/
+      - name: Validate manifests
+        # CRDs (Argo CD Application, ServiceMonitor, PrometheusRule) have no built-in schema.
+        run: |
+          docker run --rm -v "$PWD/rendered:/rendered:ro" ghcr.io/yannh/kubeconform:v0.8.0 \
+            -strict -summary -ignore-missing-schemas /rendered

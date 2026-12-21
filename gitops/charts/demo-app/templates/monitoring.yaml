@@ -1,0 +1,57 @@
+{{- if .Values.monitoring.serviceMonitor }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "demo-app.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "demo-app.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+{{- end }}
+{{- if .Values.monitoring.prometheusRule }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Chart.Name }}
+  labels:
+    {{- include "demo-app.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: demo-app
+      rules:
+        - alert: DemoAppReplicasMissing
+          expr: |
+            kube_deployment_status_replicas_available{namespace="{{ .Release.Namespace }}", deployment="{{ .Chart.Name }}"}
+              < kube_deployment_spec_replicas{namespace="{{ .Release.Namespace }}", deployment="{{ .Chart.Name }}"}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: demo-app has fewer available replicas than desired
+            runbook: docs/runbooks/rollback.md
+        - alert: DemoAppHighErrorRate
+          expr: |
+            sum(rate(demo_app_http_requests_total{namespace="{{ .Release.Namespace }}", status=~"5.."}[5m]))
+              / sum(rate(demo_app_http_requests_total{namespace="{{ .Release.Namespace }}"}[5m])) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: More than 5% of demo-app requests fail
+            runbook: docs/runbooks/rollback.md
+        - alert: DemoAppScrapeDown
+          expr: up{namespace="{{ .Release.Namespace }}", service="{{ .Chart.Name }}"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Prometheus cannot scrape demo-app
+            runbook: docs/runbooks/node-rebuild.md
+{{- end }}
